@@ -45,7 +45,7 @@ function build(schema: unknown, env: ExampleEnv, ancestors: Json[]): unknown {
   if (Array.isArray(schema.allOf)) {
     return build(mergeAllOf(schema), env, inner)
   }
-  const alternatives = (schema.oneOf ?? schema.anyOf) as unknown
+  const alternatives = schema.oneOf ?? schema.anyOf
   if (Array.isArray(alternatives) && alternatives.length > 0) {
     return build(alternatives[0], env, inner)
   }
@@ -117,15 +117,25 @@ function buildString(schema: Json, env: ExampleEnv): string {
 function mergeAllOf(schema: Json): Json {
   const { allOf, ...rest } = schema
   const merged: Json = { ...rest }
-  const properties: Json = isObject(rest.properties) ? { ...rest.properties } : {}
-  const required: unknown[] = Array.isArray(rest.required) ? [...rest.required] : []
+  const properties: Json = isObject(rest.properties)
+    ? { ...rest.properties }
+    : {}
+  const required: unknown[] = Array.isArray(rest.required)
+    ? [...rest.required]
+    : []
 
   for (const part of allOf as unknown[]) {
     if (!isObject(part)) continue
     if (isObject(part.properties)) Object.assign(properties, part.properties)
     if (Array.isArray(part.required)) required.push(...part.required)
     merged.type ??= part.type
-    for (const key of ['enum', 'example', 'examples', 'items', 'format'] as const) {
+    for (const key of [
+      'enum',
+      'example',
+      'examples',
+      'items',
+      'format',
+    ] as const) {
       if (part[key] !== undefined) merged[key] ??= part[key]
     }
   }

@@ -525,3 +525,36 @@ Work phase by phase, one PR each. Show each phase's done check to the owner befo
 - [ ] Workspace folder default: app data (suggested), or a folder in the monorepo such as `opi-workspace/` in git.
 - [ ] App identifier for Tauri (`identifier` in `tauri.conf.json`), e.g. `dev.orderlyn.opi`. Changing it later
   breaks updates and the keychain entries, so fix it once.
+
+---
+
+## Addendum (2026-12-19): Opi is a generic API client
+
+The owner reversed section 1's Orderlyn-only scope after phase 5: Opi now works with any service that publishes an OpenAPI 3
+spec. The brief above is kept as written; where it conflicts, this addendum wins. What changed:
+
+- **4.1 Environments:** environments are data, edited in the app and stored in `environments.json` (app data folder), not
+  the fixed Local environment. An environment has services (name, base URL, spec path, default `/v3/api-docs`), a polling
+  interval and auth profiles. A switcher lives in the sidebar header. Drafts, responses and history are per environment.
+  `LOCAL_ENVIRONMENT` became the `orderlynLocal()` preset (`features/environments/presets.ts`).
+- **2.2 and 4.4 Auth:** the Orderlyn flow (user token, vendor session) is no longer built in. An environment has **auth
+  profiles** of four kinds: pasted token or API key, basic, login request (optional refresh and logout), and token
+  exchange from another profile. Request bodies are templates with `{{placeholders}}`, answers are read with JSON paths.
+  The Orderlyn flow is the preset: a User login and a Vendor exchange. Saved requests carry the profile id in `auth:`
+  (`none` when missing; old files with `user`/`vendor` still read, they simply match a profile with that id).
+- **5.2 Token commands:** `tokens_get/set/clear(env, profile[, secret])`, one keychain entry per profile
+  (`<environmentId>:<profileId>`, service `opi`). They also hold pasted tokens and passwords, not only refresh tokens.
+- **4.3 Error banner:** RFC 9457 (`status` plus `type`/`title`/`detail`) with the common extension fields, instead of
+  Orderlyn's `code` + `status` only.
+- **Unchanged:** live specs, the parser, saved files and history formats, TLS rules, the Rust HTTP command, the phase 6
+  release plan. The window title and app name stay "Opi"; the app identifier is `io.github.orderyn.opi` (decided 2026-12-19, replacing
+  the `dev.orderlyn.opi` example in section 10). It names the app data folder, so it must not change after v0.1.0 ships.
+- **Phase 6 as built:** automatic update checks never show errors or "up to date" (4.7 says to toast errors): only manual
+  checks and a failed install do, because a laptop that is offline for six hours would otherwise toast constantly. On
+  Windows the NSIS installer restarts Opi itself, so "Restart now" only appears where the app keeps running. The
+  auto-check switch is in Settings (browser storage); there is no menu bar to put "Check for updates…" in.
+- **Releases go to this repository (decided 2026-12-19):** the owner made `orderyn/opi` public, so option B of 6.6 applies
+  instead of the suggested option A: no `opi-releases` repository, no CI app token. `release.yml` publishes with
+  `GITHUB_TOKEN` (`contents: write`) and the updater endpoint is
+  `https://github.com/orderyn/opi/releases/latest/download/latest.json`. Renaming or moving the repository later breaks
+  update checks of installed copies, so keep the name.

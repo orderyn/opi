@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Opi",
   "version": "0.1.0",
-  "identifier": "dev.orderlyn.opi",
+  "identifier": "io.github.orderyn.opi",
   "build": {
     "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420",
@@ -42,7 +42,21 @@
       "icons/icon.ico"
     ],
     "windows": {
-      "nsis": { "installMode": "currentUser" }
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM2Q0NBQTQ4MzQwRjJCMjUKUldRbEt3ODBTS3JNeHBXYVBKQmx3RktXSVdRZ3NPcXEzSGJ0MVA3d3BzRnpTa0UxYmM2eUk3cy8K",
+      "endpoints": [
+        "https://github.com/orderyn/opi/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

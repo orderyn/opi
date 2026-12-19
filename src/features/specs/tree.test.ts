@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { parseSpec } from '#/lib/openapi/parse'
-import { LOCAL_ENVIRONMENT } from '#/features/environments/model'
 import type { Environment } from '#/features/environments/model'
+import { orderlynLocal } from '#/features/environments/presets'
 import type { ServiceSpecState, SpecsSnapshot } from './store'
 import { buildTree, matchesQuery } from './tree'
 
 const env: Environment = {
-  ...LOCAL_ENVIRONMENT,
-  services: LOCAL_ENVIRONMENT.services.slice(0, 3),
+  ...orderlynLocal(),
+  services: orderlynLocal().services.slice(0, 3),
 }
 
 const specText = JSON.stringify({

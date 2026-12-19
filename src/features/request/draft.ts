@@ -1,12 +1,11 @@
 import { joinUrl } from '#/features/environments/model'
-import {
-  exampleForMediaType,
-  readRequestBody,
-} from '#/lib/openapi/example'
+import { exampleForMediaType, readRequestBody } from '#/lib/openapi/example'
 import type { ParsedOperation } from '#/lib/openapi/types'
 import type { HttpRequest } from '#/lib/tauri'
 
-export type AuthSlot = 'user' | 'vendor' | 'none'
+/** The id of an auth profile of the environment, or `none`. */
+export type AuthChoice = string
+export const NO_AUTH = 'none'
 export type ParamLocation = 'path' | 'query' | 'header'
 
 export interface ParamSpec {
@@ -31,7 +30,7 @@ export interface RequestDraft {
   extraQuery: ExtraRow[]
   extraHeaders: ExtraRow[]
   body: string
-  auth: AuthSlot
+  auth: AuthChoice
 }
 
 const NO_BODY_METHODS = new Set(['GET', 'HEAD'])
@@ -57,7 +56,8 @@ export function readParams(operation: ParsedOperation): ParamSpec[] {
       name: String(p.name ?? ''),
       location,
       required: p.required === true || location === 'path',
-      type: typeof schema.format === 'string' ? `${type} (${schema.format})` : type,
+      type:
+        typeof schema.format === 'string' ? `${type} (${schema.format})` : type,
       description: typeof p.description === 'string' ? p.description : '',
     })
   }
@@ -71,7 +71,10 @@ export function exampleBodyText(operation: ParsedOperation): string {
   return JSON.stringify(exampleForMediaType(body.media), null, 2)
 }
 
-export function createDraft(operation: ParsedOperation): RequestDraft {
+export function createDraft(
+  operation: ParsedOperation,
+  auth: AuthChoice = NO_AUTH,
+): RequestDraft {
   return {
     path: {},
     query: {},
@@ -79,7 +82,7 @@ export function createDraft(operation: ParsedOperation): RequestDraft {
     extraQuery: [],
     extraHeaders: [],
     body: exampleBodyText(operation),
-    auth: 'user',
+    auth,
   }
 }
 
@@ -124,8 +127,8 @@ export interface BuildRequestInput {
   baseUrl: string
   operation: ParsedOperation
   draft: RequestDraft
-  /** Full `Authorization` header value of the chosen slot, if there is a token (the auth panel comes later). */
-  authorization?: string
+  /** The header of the chosen auth profile, if it has a credential. */
+  authorization?: { name: string; value: string }
 }
 
 export function buildRequest({
@@ -146,8 +149,8 @@ export function buildRequest({
     if (row.name.trim()) headers.push([row.name.trim(), row.value])
   }
 
-  if (authorization && draft.auth !== 'none' && !has('authorization')) {
-    headers.push(['authorization', authorization])
+  if (authorization && draft.auth !== NO_AUTH && !has(authorization.name)) {
+    headers.push([authorization.name, authorization.value])
   }
 
   const sendsBody =

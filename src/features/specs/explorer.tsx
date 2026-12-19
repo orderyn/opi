@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, Search } from 'lucide-react'
+import { Bookmark, ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { Input } from '#/components/ui/input'
 import { cn } from '#/lib/utils'
 import type { Environment } from '#/features/environments/model'
@@ -18,6 +18,14 @@ interface ExplorerProps {
   snapshot: SpecsSnapshot
   selected: Selection | null
   onSelect: (selection: Selection) => void
+  /** Saved requests under their operation, keyed `serviceId|METHOD /path`. */
+  savedByOperation?: Record<string, SavedChild[] | undefined>
+  onOpenSaved?: (path: string) => void
+}
+
+export interface SavedChild {
+  path: string
+  name: string
 }
 
 const MARK_CLASS: Record<OperationMark, string> = {
@@ -31,6 +39,8 @@ export function Explorer({
   snapshot,
   selected,
   onSelect,
+  savedByOperation,
+  onOpenSaved,
 }: ExplorerProps) {
   const [query, setQuery] = useState('')
   const [collapsedServices, setCollapsedServices] = useState<Set<string>>(
@@ -142,54 +152,69 @@ export function Explorer({
                             selected?.serviceId === service.id &&
                             selected.operationKey === operation.key
                           return (
-                            <button
-                              key={operation.key}
-                              type="button"
-                              onClick={() =>
-                                onSelect({
-                                  serviceId: service.id,
-                                  operationKey: operation.key,
-                                })
-                              }
-                              aria-current={isSelected}
-                              title={[operation.key, operation.summary]
-                                .filter(Boolean)
-                                .join('\n')}
-                              className={cn(
-                                'ml-3 flex w-[calc(100%-0.75rem)] items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-sidebar-accent',
-                                isSelected &&
-                                  'bg-sidebar-accent text-sidebar-accent-foreground',
-                                operation.deprecated && 'opacity-60',
-                              )}
-                            >
-                              <MethodBadge method={operation.method} />
-                              <span className="min-w-0 flex-1">
-                                <span
-                                  className={cn(
-                                    'block truncate font-mono text-xs',
-                                    operation.deprecated && 'line-through',
+                            <div key={operation.key}>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSelect({
+                                    serviceId: service.id,
+                                    operationKey: operation.key,
+                                  })
+                                }
+                                aria-current={isSelected}
+                                title={[operation.key, operation.summary]
+                                  .filter(Boolean)
+                                  .join('\n')}
+                                className={cn(
+                                  'ml-3 flex w-[calc(100%-0.75rem)] items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-sidebar-accent',
+                                  isSelected &&
+                                    'bg-sidebar-accent text-sidebar-accent-foreground',
+                                  operation.deprecated && 'opacity-60',
+                                )}
+                              >
+                                <MethodBadge method={operation.method} />
+                                <span className="min-w-0 flex-1">
+                                  <span
+                                    className={cn(
+                                      'block truncate font-mono text-xs',
+                                      operation.deprecated && 'line-through',
+                                    )}
+                                  >
+                                    {operation.path}
+                                  </span>
+                                  {(operation.summary ??
+                                    operation.operationId) && (
+                                    <span className="block truncate text-xs text-sidebar-muted">
+                                      {operation.summary ??
+                                        operation.operationId}
+                                    </span>
                                   )}
-                                >
-                                  {operation.path}
                                 </span>
-                                {(operation.summary ??
-                                  operation.operationId) && (
-                                  <span className="block truncate text-xs text-sidebar-muted">
-                                    {operation.summary ?? operation.operationId}
+                                {mark && (
+                                  <span
+                                    className={cn(
+                                      'rounded-md px-1.5 py-0.5 text-[10px] font-medium',
+                                      MARK_CLASS[mark],
+                                    )}
+                                  >
+                                    {mark}
                                   </span>
                                 )}
-                              </span>
-                              {mark && (
-                                <span
-                                  className={cn(
-                                    'rounded-md px-1.5 py-0.5 text-[10px] font-medium',
-                                    MARK_CLASS[mark],
-                                  )}
+                              </button>
+                              {savedByOperation?.[
+                                `${service.id}|${operation.key}`
+                              ]?.map((child) => (
+                                <button
+                                  key={child.path}
+                                  type="button"
+                                  onClick={() => onOpenSaved?.(child.path)}
+                                  className="ml-8 flex w-[calc(100%-2rem)] items-center gap-1.5 rounded-lg px-2 py-0.5 text-left text-xs text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-foreground"
                                 >
-                                  {mark}
-                                </span>
-                              )}
-                            </button>
+                                  <Bookmark className="size-3 shrink-0" />
+                                  <span className="truncate">{child.name}</span>
+                                </button>
+                              ))}
+                            </div>
                           )
                         })}
                     </div>

@@ -1,11 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import {
-  buildExample,
-  exampleForMediaType,
-  readRequestBody,
-  type ExampleEnv,
-} from './example'
+import { buildExample, exampleForMediaType, readRequestBody } from './example'
+import type { ExampleEnv } from './example'
 import { parseSpec } from './parse'
 
 const env: ExampleEnv = {
@@ -23,8 +19,12 @@ describe('buildExample: scalars', () => {
   })
 
   it('builds strings from their format', () => {
-    expect(build({ type: 'string', format: 'uuid' })).toBe('00000000-0000-4000-8000-000000000000')
-    expect(build({ type: 'string', format: 'date-time' })).toBe('2026-12-19T10:20:30.000Z')
+    expect(build({ type: 'string', format: 'uuid' })).toBe(
+      '00000000-0000-4000-8000-000000000000',
+    )
+    expect(build({ type: 'string', format: 'date-time' })).toBe(
+      '2026-12-19T10:20:30.000Z',
+    )
     expect(build({ type: 'string', format: 'date' })).toBe('2026-12-19')
     expect(build({ type: 'string', format: 'email' })).toBe('user@example.test')
     expect(build({ type: 'string', format: 'uri' })).toBe('')
@@ -40,7 +40,9 @@ describe('buildExample: scalars', () => {
   })
 
   it('reads the first type of a 3.1 type list, skipping null', () => {
-    expect(build({ type: ['null', 'string'], format: 'email' })).toBe('user@example.test')
+    expect(build({ type: ['null', 'string'], format: 'email' })).toBe(
+      'user@example.test',
+    )
   })
 })
 
@@ -50,19 +52,39 @@ describe('buildExample: structures', () => {
       build({
         type: 'object',
         required: ['name'],
-        properties: { name: { type: 'string' }, age: { type: 'integer' }, tags: { type: 'array', items: { type: 'string' } } },
+        properties: {
+          name: { type: 'string' },
+          age: { type: 'integer' },
+          tags: { type: 'array', items: { type: 'string' } },
+        },
       }),
     ).toEqual({ name: '', age: 0, tags: [''] })
   })
 
   it('builds arrays with exactly one example item', () => {
-    expect(build({ type: 'array', items: { type: 'object', properties: { id: { type: 'string', format: 'uuid' } } } })).toEqual([
-      { id: '00000000-0000-4000-8000-000000000000' },
-    ])
+    expect(
+      build({
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { id: { type: 'string', format: 'uuid' } },
+        },
+      }),
+    ).toEqual([{ id: '00000000-0000-4000-8000-000000000000' }])
   })
 
   it('builds nested objects', () => {
-    expect(build({ type: 'object', properties: { owner: { type: 'object', properties: { email: { type: 'string', format: 'email' } } } } })).toEqual({
+    expect(
+      build({
+        type: 'object',
+        properties: {
+          owner: {
+            type: 'object',
+            properties: { email: { type: 'string', format: 'email' } },
+          },
+        },
+      }),
+    ).toEqual({
       owner: { email: 'user@example.test' },
     })
   })
@@ -80,7 +102,9 @@ describe('buildExample: structures', () => {
 
   it('uses the first alternative of oneOf / anyOf', () => {
     expect(build({ oneOf: [{ type: 'integer' }, { type: 'string' }] })).toBe(0)
-    expect(build({ anyOf: [{ type: 'boolean' }, { type: 'string' }] })).toBe(false)
+    expect(build({ anyOf: [{ type: 'boolean' }, { type: 'string' }] })).toBe(
+      false,
+    )
   })
 
   it('gives {} for an object without properties and null for a schema with no type', () => {
@@ -91,8 +115,15 @@ describe('buildExample: structures', () => {
   })
 
   it('stops at a schema that contains itself', () => {
-    const node: Record<string, unknown> = { type: 'object', required: ['parent'], properties: { name: { type: 'string' } } }
-    ;(node.properties as Record<string, unknown>).children = { type: 'array', items: node }
+    const node: Record<string, unknown> = {
+      type: 'object',
+      required: ['parent'],
+      properties: { name: { type: 'string' } },
+    }
+    ;(node.properties as Record<string, unknown>).children = {
+      type: 'array',
+      items: node,
+    }
     ;(node.properties as Record<string, unknown>).parent = node
     ;(node.properties as Record<string, unknown>).next = node
 
@@ -108,32 +139,50 @@ describe('buildExample: structures', () => {
 describe('examples written in the spec win over built ones', () => {
   it('uses a schema example or the first of its examples', () => {
     expect(build({ type: 'string', example: 'given' })).toBe('given')
-    expect(build({ type: 'string', examples: ['first', 'second'] })).toBe('first')
+    expect(build({ type: 'string', examples: ['first', 'second'] })).toBe(
+      'first',
+    )
   })
 
   it('uses a media type example, then its first named example, before the schema', () => {
     const schema = { type: 'object', properties: { x: { type: 'string' } } }
-    expect(exampleForMediaType({ example: { x: 'media' }, schema }, env)).toEqual({ x: 'media' })
-    expect(exampleForMediaType({ examples: { a: { value: { x: 'named' } } }, schema }, env)).toEqual({ x: 'named' })
+    expect(
+      exampleForMediaType({ example: { x: 'media' }, schema }, env),
+    ).toEqual({ x: 'media' })
+    expect(
+      exampleForMediaType(
+        { examples: { a: { value: { x: 'named' } } }, schema },
+        env,
+      ),
+    ).toEqual({ x: 'named' })
     expect(exampleForMediaType({ schema }, env)).toEqual({ x: '' })
   })
 })
 
 describe('readRequestBody', () => {
   it('prefers application/json', () => {
-    const body = readRequestBody({ content: { 'text/plain': {}, 'application/json': { schema: {} } } })
-    expect(body).toMatchObject({ contentType: 'application/json', isJson: true })
+    const body = readRequestBody({
+      content: { 'text/plain': {}, 'application/json': { schema: {} } },
+    })
+    expect(body).toMatchObject({
+      contentType: 'application/json',
+      isJson: true,
+    })
   })
 
   it('accepts other JSON types such as problem+json', () => {
-    expect(readRequestBody({ content: { 'application/merge-patch+json': {} } })).toMatchObject({
+    expect(
+      readRequestBody({ content: { 'application/merge-patch+json': {} } }),
+    ).toMatchObject({
       contentType: 'application/merge-patch+json',
       isJson: true,
     })
   })
 
   it('falls back to the first content type, flagged as not JSON', () => {
-    expect(readRequestBody({ content: { 'multipart/form-data': {} } })).toMatchObject({
+    expect(
+      readRequestBody({ content: { 'multipart/form-data': {} } }),
+    ).toMatchObject({
       contentType: 'multipart/form-data',
       isJson: false,
     })
@@ -146,7 +195,10 @@ describe('readRequestBody', () => {
 })
 
 describe('on the real auth-service spec', () => {
-  const load = () => parseSpec(readFileSync('src/test/fixtures/auth-service.openapi.json', 'utf8'))
+  const load = () =>
+    parseSpec(
+      readFileSync('src/test/fixtures/auth-service.openapi.json', 'utf8'),
+    )
 
   it('builds the login body with an email and a password field', async () => {
     const spec = await load()
@@ -154,16 +206,24 @@ describe('on the real auth-service spec', () => {
     const body = readRequestBody(login.requestBody)!
 
     expect(body.isJson).toBe(true)
-    expect(exampleForMediaType(body.media, env)).toEqual({ email: 'user@example.test', rawPassword: '' })
+    expect(exampleForMediaType(body.media, env)).toEqual({
+      email: 'user@example.test',
+      rawPassword: '',
+    })
   })
 
   it('builds a serialisable example for every operation that has a JSON body', async () => {
     const spec = await load()
-    const withBody = spec.operations.filter((o) => readRequestBody(o.requestBody)?.isJson)
+    const withBody = spec.operations.filter(
+      (o) => readRequestBody(o.requestBody)?.isJson,
+    )
 
     expect(withBody.length).toBeGreaterThan(10)
     for (const operation of withBody) {
-      const example = exampleForMediaType(readRequestBody(operation.requestBody)!.media, env)
+      const example = exampleForMediaType(
+        readRequestBody(operation.requestBody)!.media,
+        env,
+      )
       expect(() => JSON.stringify(example), operation.key).not.toThrow()
       expect(example, operation.key).not.toBeNull()
     }

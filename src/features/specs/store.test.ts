@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { LOCAL_ENVIRONMENT, specUrl } from '#/features/environments/model'
+import { specUrl } from '#/features/environments/model'
 import type { Environment } from '#/features/environments/model'
+import { orderlynLocal } from '#/features/environments/presets'
 import { SpecStore } from './store'
 import type { ChangeEvent } from './store'
 import { fakeSend, makeSpec, memoryCache, ok, status } from './test-helpers'
 
 const env: Environment = {
-  ...LOCAL_ENVIRONMENT,
-  services: LOCAL_ENVIRONMENT.services.filter((s) =>
+  ...orderlynLocal(),
+  services: orderlynLocal().services.filter((s) =>
     ['auth', 'product'].includes(s.id),
   ),
 }

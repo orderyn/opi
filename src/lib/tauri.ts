@@ -61,3 +61,73 @@ export function describeError(error: unknown): string {
   // invoke() throws a plain error when the page runs in a normal browser (bun run dev)
   return `Not running inside Opi: ${error instanceof Error ? error.message : String(error)}`
 }
+
+/** Opens the save dialog (in Rust) and writes the bytes there. Returns the path, or null if cancelled. */
+export function saveBody(
+  fileName: string,
+  bodyBase64: string,
+): Promise<string | null> {
+  return invoke<string | null>('save_body', { fileName, bodyBase64 })
+}
+
+/**
+ * Secrets that must outlive the app (a refresh token, a pasted API key, a basic-auth password) live in the OS
+ * keychain (src-tauri/src/tokens.rs), one entry per auth profile; access tokens never leave memory.
+ */
+export interface TokenApi {
+  get: (env: string, profile: string) => Promise<string | null>
+  set: (env: string, profile: string, secret: string) => Promise<void>
+  clear: (env: string, profile: string) => Promise<void>
+}
+
+export const keychainTokens: TokenApi = {
+  get: (env, profile) => invoke<string | null>('tokens_get', { env, profile }),
+  set: (env, profile, secret) =>
+    invoke<void>('tokens_set', { env, profile, secret }),
+  clear: (env, profile) => invoke<void>('tokens_clear', { env, profile }),
+}
+
+export interface WorkspaceInfo {
+  path: string
+  isDefault: boolean
+}
+
+export interface SavedFile {
+  /** Relative to the workspace, with `/`: `saved/product/create.opi.yaml`. */
+  path: string
+  content: string
+}
+
+/** The workspace folder with the saved requests, and the files Opi keeps in app data (src-tauri/src/workspace.rs). */
+export interface WorkspaceApi {
+  info: () => Promise<WorkspaceInfo>
+  /** Opens the folder dialog; null when cancelled. */
+  choose: () => Promise<WorkspaceInfo | null>
+  reset: () => Promise<WorkspaceInfo>
+  list: () => Promise<SavedFile[]>
+  write: (path: string, content: string) => Promise<void>
+  remove: (path: string) => Promise<void>
+}
+
+export const tauriWorkspace: WorkspaceApi = {
+  info: () => invoke<WorkspaceInfo>('workspace_info'),
+  choose: () => invoke<WorkspaceInfo | null>('workspace_choose'),
+  reset: () => invoke<WorkspaceInfo>('workspace_reset'),
+  list: () => invoke<SavedFile[]>('saved_list'),
+  write: (path, content) => invoke<void>('saved_write', { path, content }),
+  remove: (path) => invoke<void>('saved_delete', { path }),
+}
+
+export interface AppDataFile {
+  read: () => Promise<string | null>
+  write: (content: string) => Promise<void>
+}
+
+export function appDataFile(
+  name: 'history.json' | 'environments.json',
+): AppDataFile {
+  return {
+    read: () => invoke<string | null>('app_data_read', { name }),
+    write: (content) => invoke<void>('app_data_write', { name, content }),
+  }
+}

@@ -71,6 +71,8 @@ impl HttpState {
             // reqwest drops `Authorization` itself when a redirect leaves the original host.
             .redirect(Policy::limited(MAX_REDIRECTS))
             .no_proxy()
+            // The updater plugin brings rustls into the build; this client must stay on the OS certificate store.
+            .tls_backend_native()
             .user_agent(concat!("Opi/", env!("CARGO_PKG_VERSION")))
             .build()?;
         Ok(Self { client })
