@@ -1,0 +1,9 @@
+bun.lock
+dist
+src-tauri/target
+src-tauri/gen
+src-tauri/icons
+src/routeTree.gen.ts
+DESIGN.md
+README.md
+src/test/fixtures

@@ -1,0 +1,26 @@
+[package]
+name = "opi"
+version = "0.1.0"
+description = "Opi: a small API client for the Orderlyn services"
+edition = "2021"
+rust-version = "1.85"
+
+[lib]
+name = "opi_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# native-tls = Schannel on Windows, so the OS certificate store (with Caddy's local CA) is trusted.
+# No `system-proxy`: a proxy must never sit between Opi and a *.localhost service.
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2"] }
+base64 = "0.22"
+tauri-plugin-dialog = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
