@@ -21,6 +21,7 @@ export default [
       'prettier.config.js',
       'dist/**',
       'src-tauri/**',
+      'scripts/**',
       'src/routeTree.gen.ts',
     ],
   },

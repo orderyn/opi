@@ -37,6 +37,11 @@ lint:
     bun run lint
     cargo clippy --manifest-path {{manifest}} --all-targets -- -D warnings
 
-# Build the Windows installers (NSIS and MSI) into src-tauri/target/release/bundle
+# Build the Windows installers (NSIS and MSI) into src-tauri/target/release/bundle. Unsigned and without update
+# artifacts: the real release is built by CI, which has the signing key.
 build:
-    bun tauri build
+    bun tauri build --config src-tauri/tauri.local.conf.json
+
+# Bump the three versions, commit and tag (does not push), e.g. just release 0.1.1
+release version:
+    bun scripts/release.ts {{version}}

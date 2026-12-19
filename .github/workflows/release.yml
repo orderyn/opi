@@ -1,0 +1,71 @@
+name: Release
+
+# A tag v<major>.<minor>.<patch> on master (made by `just release <version>`) builds the Windows installers,
+# signs the update and publishes them as a release of this repository (DESIGN.md 6.4 to 6.6).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Windows only in v1: the app is only tested and distributed for Windows.
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          # the release notes list the commits since the previous tag
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install JS dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check the tag, the three versions and the updater key
+        run: bun scripts/check-release.ts ${{ github.ref_name }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Release notes from the commits since the previous tag
+        id: notes
+        shell: bash
+        run: |
+          previous=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          range=${previous:+$previous..}$GITHUB_REF_NAME
+          {
+            echo 'body<<NOTES_EOF'
+            git log --no-merges --pretty='- %s' "$range"
+            echo 'NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      # The repository is public, so the updater downloads from this repository's own releases
+      # without credentials, and the built-in token is enough to publish them.
+      - name: Build, sign and publish
+        uses: tauri-apps/tauri-action@action-v1.0.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          OPI_COMMIT: ${{ github.sha }}
+        with:
+          tauriScript: bun tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: Opi ${{ github.ref_name }}
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: false
+          prerelease: false
+          uploadUpdaterJson: true
+          # the updater installs the NSIS setup, not the MSI
+          updaterJsonPreferNsis: true
