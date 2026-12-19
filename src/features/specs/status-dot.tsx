@@ -20,6 +20,11 @@ const LABEL: Record<ServiceStatus, string> = {
 
 /** The text shown on hover and under the service name when something is not fine. */
 export function describeState(state: ServiceSpecState): string {
+  if (!state.autoSync && state.status === 'loading') {
+    return state.spec
+      ? 'Auto-sync is off: showing the cached spec, press refresh to fetch it'
+      : 'Auto-sync is off: press refresh to fetch the spec'
+  }
   const stale =
     state.spec && state.lastSeenAt !== null
       ? `Showing the cached spec, stale since ${formatTime(state.lastSeenAt)}`
@@ -43,14 +48,16 @@ export function describeState(state: ServiceSpecState): string {
 }
 
 export function StatusDot({ state }: { state: ServiceSpecState }) {
+  // Nothing is loading while the sync is off and nothing was fetched yet.
+  const idle = !state.autoSync && state.status === 'loading'
   return (
     <span
       role="img"
-      aria-label={LABEL[state.status]}
+      aria-label={idle ? 'Auto-sync off' : LABEL[state.status]}
       title={describeState(state)}
       className={cn(
         'inline-block size-2.5 shrink-0 rounded-full',
-        DOT[state.status],
+        idle ? 'bg-muted-foreground/40' : DOT[state.status],
       )}
     />
   )

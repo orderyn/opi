@@ -38,6 +38,12 @@ it, **+** adds one, and the dropdown switches. A first run shows a welcome scree
 Opi fetches the spec of every service when it starts, when you press refresh, and every polling interval (5 seconds by
 default). Polling pauses while the window is hidden or minimised.
 
+Every service in the Explorer has a small sync button next to its name. Click it to switch the automatic sync of that
+service off (the icon turns orange): Opi then skips it at start and on every poll, and keeps showing the last spec it
+has, from the cache if need be. Click it again to switch the sync on; the service is fetched at once. The **refresh**
+button in the sidebar header always fetches every service, whatever its switch says. The choice is remembered per
+environment and survives a restart.
+
 | Dot     | Meaning                                                                                       |
 | ------- | --------------------------------------------------------------------------------------------- |
 | Live    | The last fetch succeeded                                                                      |

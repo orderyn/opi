@@ -8,6 +8,8 @@ import type { SpecCache } from './cache'
 import { diffSpecs, isEmptyDiff } from './diff'
 import type { SpecDiff } from './diff'
 import { sha256Hex } from './hash'
+import { noSyncPreferences } from './sync-preferences'
+import type { SyncPreferences } from './sync-preferences'
 
 /**
  * - loading: nothing fetched yet (the cached spec, if any, is already shown)
@@ -27,6 +29,8 @@ export interface ServiceSpecState {
   /** When `spec` was last confirmed live (ms since epoch): "stale since" while offline. */
   lastSeenAt: number | null
   message: string | null
+  /** False when the user switched automatic sync off: only the refresh button fetches this service. */
+  autoSync: boolean
 }
 
 export type OperationMark = 'new' | 'changed'
@@ -51,6 +55,7 @@ export interface SpecStoreDeps {
   send: SendFn
   cache: SpecCache
   now?: () => number
+  syncPreferences?: SyncPreferences
 }
 
 const FETCH_TIMEOUT_MS = 10_000
@@ -69,6 +74,9 @@ export class SpecStore {
   private readonly send: SendFn
   private readonly cache: SpecCache
   private readonly now: () => number
+  private readonly syncPreferences: SyncPreferences
+  // Services of the active environment whose automatic sync is switched off.
+  private autoSyncOff = new Set<string>()
 
   private snapshot: SpecsSnapshot = EMPTY
   private environment: Environment | null = null
@@ -85,6 +93,7 @@ export class SpecStore {
     this.send = deps.send
     this.cache = deps.cache
     this.now = deps.now ?? Date.now
+    this.syncPreferences = deps.syncPreferences ?? noSyncPreferences
   }
 
   subscribe = (listener: () => void) => {
@@ -107,9 +116,17 @@ export class SpecStore {
     this.inFlight.clear()
     this.bodies.clear()
 
+    const known = new Set(environment.services.map((s) => s.id))
+    this.autoSyncOff = new Set(
+      this.syncPreferences.getOff(environment.id).filter((id) => known.has(id)),
+    )
+
     const services: Record<string, ServiceSpecState> = {}
     for (const service of environment.services) {
-      services[service.id] = emptyState(service.id)
+      services[service.id] = emptyState(
+        service.id,
+        !this.autoSyncOff.has(service.id),
+      )
     }
     this.snapshot = {
       environmentId: environment.id,
@@ -124,15 +141,39 @@ export class SpecStore {
         this.loadCached(environment, s, generation),
       ),
     )
-    await this.refreshAll()
+    await this.pollAll()
   }
 
+  /** The refresh button: every service, also the ones whose automatic sync is off. */
   refreshAll(): Promise<void> {
     const environment = this.environment
     if (!environment) return Promise.resolve()
     return Promise.all(
       environment.services.map((s) => this.refresh(s.id)),
     ).then(() => undefined)
+  }
+
+  /** The automatic sync (start and timer): only the services whose automatic sync is on. */
+  pollAll(): Promise<void> {
+    const environment = this.environment
+    if (!environment) return Promise.resolve()
+    return Promise.all(
+      environment.services
+        .filter((s) => !this.autoSyncOff.has(s.id))
+        .map((s) => this.refresh(s.id)),
+    ).then(() => undefined)
+  }
+
+  /** Switches the automatic sync of one service. Switching it on fetches the service straight away. */
+  setAutoSync(serviceId: string, on: boolean): void {
+    const environment = this.environment
+    if (!environment?.services.some((s) => s.id === serviceId)) return
+    if (on === !this.autoSyncOff.has(serviceId)) return
+    if (on) this.autoSyncOff.delete(serviceId)
+    else this.autoSyncOff.add(serviceId)
+    this.syncPreferences.setOff(environment.id, [...this.autoSyncOff])
+    this.patchService(serviceId, { autoSync: on })
+    if (on) void this.refresh(serviceId)
   }
 
   /** One fetch per service at a time: a poll that arrives while one is running joins it. */
@@ -346,7 +387,7 @@ type Outcome =
   | { kind: 'offline'; message: string }
   | { kind: 'error'; message: string }
 
-function emptyState(serviceId: string): ServiceSpecState {
+function emptyState(serviceId: string, autoSync: boolean): ServiceSpecState {
   return {
     serviceId,
     status: 'loading',
@@ -354,5 +395,6 @@ function emptyState(serviceId: string): ServiceSpecState {
     hash: null,
     lastSeenAt: null,
     message: null,
+    autoSync,
   }
 }

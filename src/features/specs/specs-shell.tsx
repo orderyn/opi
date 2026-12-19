@@ -96,7 +96,7 @@ function EnvironmentShell({
     void specStore.setEnvironment(environment).then(() => {
       if (cancelled) return
       stopPolling = startPolling(
-        () => void specStore.refreshAll(),
+        () => void specStore.pollAll(),
         environment.pollIntervalSeconds * 1000,
         undefined,
         false,
@@ -332,6 +332,9 @@ function EnvironmentShell({
             onSelect={select}
             savedByOperation={savedByOperation}
             onOpenSaved={openSaved}
+            onToggleSync={(serviceId, on) =>
+              specStore.setAutoSync(serviceId, on)
+            }
           />
         )}
         {tab === 'saved' && (

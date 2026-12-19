@@ -1,5 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Bookmark, ChevronDown, ChevronRight, Search } from 'lucide-react'
+import {
+  Bookmark,
+  ChevronDown,
+  ChevronRight,
+  RefreshCw,
+  RefreshCwOff,
+  Search,
+} from 'lucide-react'
 import { Input } from '#/components/ui/input'
 import { cn } from '#/lib/utils'
 import type { Environment } from '#/features/environments/model'
@@ -21,6 +28,8 @@ interface ExplorerProps {
   /** Saved requests under their operation, keyed `serviceId|METHOD /path`. */
   savedByOperation?: Record<string, SavedChild[] | undefined>
   onOpenSaved?: (path: string) => void
+  /** Switches the automatic sync of one service; without it the explorer shows no switch. */
+  onToggleSync?: (serviceId: string, on: boolean) => void
 }
 
 export interface SavedChild {
@@ -41,6 +50,7 @@ export function Explorer({
   onSelect,
   savedByOperation,
   onOpenSaved,
+  onToggleSync,
 }: ExplorerProps) {
   const [query, setQuery] = useState('')
   const [collapsedServices, setCollapsedServices] = useState<Set<string>>(
@@ -84,31 +94,63 @@ export function Explorer({
           const open = searching || !collapsedServices.has(service.id)
           return (
             <section key={service.id} className="mb-1">
-              <button
-                type="button"
-                onClick={() =>
-                  setCollapsedServices((s) => toggle(s, service.id))
-                }
-                className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent"
-                aria-expanded={open}
-              >
-                {open ? (
-                  <ChevronDown className="size-4" />
-                ) : (
-                  <ChevronRight className="size-4" />
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCollapsedServices((s) => toggle(s, service.id))
+                  }
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-sidebar-accent"
+                  aria-expanded={open}
+                >
+                  {open ? (
+                    <ChevronDown className="size-4" />
+                  ) : (
+                    <ChevronRight className="size-4" />
+                  )}
+                  <StatusDot state={state} />
+                  <span className="flex-1 truncate text-sm font-medium">
+                    {service.name}
+                  </span>
+                  <span className="text-xs text-sidebar-muted tabular-nums">
+                    {searching ? `${shown}/${total}` : total}
+                  </span>
+                </button>
+                {onToggleSync && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleSync(service.id, !state.autoSync)}
+                    aria-pressed={state.autoSync}
+                    aria-label={`Auto-sync of ${service.name}`}
+                    title={
+                      state.autoSync
+                        ? 'Auto-sync is on. Click to turn it off for this service.'
+                        : 'Auto-sync is off. Click to turn it on again.'
+                    }
+                    className={cn(
+                      'shrink-0 rounded-lg p-1.5 hover:bg-sidebar-accent',
+                      state.autoSync
+                        ? 'text-sidebar-muted hover:text-sidebar-foreground'
+                        : 'text-warning',
+                    )}
+                  >
+                    {state.autoSync ? (
+                      <RefreshCw className="size-3.5" />
+                    ) : (
+                      <RefreshCwOff className="size-3.5" />
+                    )}
+                  </button>
                 )}
-                <StatusDot state={state} />
-                <span className="flex-1 truncate text-sm font-medium">
-                  {service.name}
-                </span>
-                <span className="text-xs text-sidebar-muted tabular-nums">
-                  {searching ? `${shown}/${total}` : total}
-                </span>
-              </button>
+              </div>
 
               {open && state.status !== 'live' && (
                 <p className="px-9 pb-1 text-xs text-sidebar-muted">
                   {describeState(state)}
+                </p>
+              )}
+              {open && !state.autoSync && state.status === 'live' && (
+                <p className="px-9 pb-1 text-xs text-sidebar-muted">
+                  Auto-sync is off
                 </p>
               )}
               {open && state.status === 'live' && total === 0 && (

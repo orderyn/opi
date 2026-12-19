@@ -52,6 +52,7 @@ async function snapshot(
     hash: null,
     lastSeenAt: null,
     message: null,
+    autoSync: true,
   })
   return {
     environmentId: 'local',

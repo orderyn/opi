@@ -4,6 +4,7 @@ import type { Environment } from '#/features/environments/model'
 import { orderlynLocal } from '#/features/environments/presets'
 import { SpecStore } from './store'
 import type { ChangeEvent } from './store'
+import type { SyncPreferences } from './sync-preferences'
 import { fakeSend, makeSpec, memoryCache, ok, status } from './test-helpers'
 
 const env: Environment = {
@@ -16,13 +17,14 @@ const AUTH = specUrl(env.services[0])
 const PRODUCT = specUrl(env.services[1])
 
 let now = 1_000
-function setup(cached = {}) {
+function setup(cached = {}, syncPreferences?: SyncPreferences) {
   const net = fakeSend()
   const disk = memoryCache(cached)
   const store = new SpecStore({
     send: net.send,
     cache: disk.cache,
     now: () => now,
+    syncPreferences,
   })
   const events: ChangeEvent[] = []
   store.onChange((e) => events.push(e))
@@ -366,5 +368,102 @@ describe('fetching', () => {
     await store.setEnvironment(env)
 
     expect(listener).toHaveBeenCalled()
+  })
+})
+
+describe('auto-sync per service', () => {
+  function memoryPreferences(off: string[] = []) {
+    const saved: Record<string, string[]> = { [env.id]: off }
+    const preferences: SyncPreferences = {
+      getOff: (id) => saved[id] ?? [],
+      setOff: (id, ids) => void (saved[id] = ids),
+    }
+    return { preferences, saved }
+  }
+
+  it('is on for every service by default', async () => {
+    const { store } = setup()
+    await store.setEnvironment(env)
+    expect(state(store, 'auth').autoSync).toBe(true)
+    expect(state(store, 'product').autoSync).toBe(true)
+  })
+
+  it('a service that is switched off is skipped at the start and by the timer, but not by the refresh button', async () => {
+    const { net, store } = setup({}, memoryPreferences(['product']).preferences)
+    net.reply(AUTH, ok(makeSpec([{ path: '/a' }])))
+
+    await store.setEnvironment(env)
+    expect(net.calls).toEqual([AUTH])
+    expect(state(store, 'product')).toMatchObject({
+      autoSync: false,
+      status: 'loading',
+    })
+
+    net.calls.length = 0
+    await store.pollAll()
+    expect(net.calls).toEqual([AUTH])
+
+    net.calls.length = 0
+    await store.refreshAll()
+    expect(net.calls.sort()).toEqual([AUTH, PRODUCT].sort())
+  })
+
+  it('switching it off stops the polling of that service and keeps the spec shown', async () => {
+    const { preferences, saved } = memoryPreferences()
+    const { net, store } = setup({}, preferences)
+    net.reply(AUTH, ok(makeSpec([{ path: '/a' }])))
+    await store.setEnvironment(env)
+    net.calls.length = 0
+
+    store.setAutoSync('auth', false)
+    await store.pollAll()
+
+    expect(net.calls).toEqual([PRODUCT])
+    expect(state(store, 'auth')).toMatchObject({
+      autoSync: false,
+      status: 'live',
+    })
+    expect(state(store, 'auth').spec?.operations).toHaveLength(1)
+    expect(saved[env.id]).toEqual(['auth'])
+  })
+
+  it('switching it on remembers that and fetches the service straight away', async () => {
+    const { preferences, saved } = memoryPreferences(['auth'])
+    const { net, store } = setup({}, preferences)
+    net.reply(AUTH, ok(makeSpec([{ path: '/a' }])))
+    await store.setEnvironment(env)
+    net.calls.length = 0
+
+    store.setAutoSync('auth', true)
+    await store.refresh('auth')
+
+    expect(net.calls).toEqual([AUTH])
+    expect(state(store, 'auth')).toMatchObject({
+      autoSync: true,
+      status: 'live',
+    })
+    expect(saved[env.id]).toEqual([])
+  })
+
+  it('ignores a service that is not in the environment, and stored ids that no longer exist', async () => {
+    const { preferences, saved } = memoryPreferences(['gone'])
+    const { store } = setup({}, preferences)
+    await store.setEnvironment(env)
+
+    store.setAutoSync('nope', false)
+    store.setAutoSync('auth', false)
+
+    expect(saved[env.id]).toEqual(['auth'])
+  })
+
+  it('asking for what is already set does nothing', async () => {
+    const { preferences } = memoryPreferences()
+    const setOff = vi.spyOn(preferences, 'setOff')
+    const { store } = setup({}, preferences)
+    await store.setEnvironment(env)
+
+    store.setAutoSync('auth', true)
+
+    expect(setOff).not.toHaveBeenCalled()
   })
 })
