@@ -179,7 +179,7 @@ function Done({ state }: { state: Extract<ResponseState, { phase: 'done' }> }) {
 }
 
 const TLS_HINT =
-  'Opi always checks certificates. If this is Caddy\u2019s local CA, import its root.crt into the Windows Trusted Root store (see the README).'
+  'Opi always checks certificates. If this is a local development CA, import its root certificate into the Windows Trusted Root store (see the README).'
 
 /** The response of the last send: waiting, failed before an answer, or the answer itself. */
 export function ResponseView({ state }: { state: ResponseState }) {

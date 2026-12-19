@@ -74,7 +74,7 @@ export const PUBKEY_PLACEHOLDER =
 export function pubkeyProblem(tauriConf: string): string | null {
   const key = /"pubkey"\s*:\s*"([^"]*)"/.exec(tauriConf)?.[1]
   if (!key || key === PUBKEY_PLACEHOLDER) {
-    return 'plugins.updater.pubkey in src-tauri/tauri.conf.json is not set: generate the signing key (README, "Releases and updates") and put the public key there.'
+    return 'plugins.updater.pubkey in src-tauri/tauri.conf.json is not set: generate the signing key (docs/releasing.md) and put the public key there.'
   }
   return null
 }
