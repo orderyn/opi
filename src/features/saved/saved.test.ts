@@ -9,6 +9,7 @@ import {
   savedFromDraft,
   serializeSaved,
 } from './model'
+import { newFormRow } from '#/features/request/draft'
 import { redactDraft } from './redact'
 
 function op(
@@ -38,6 +39,7 @@ const draft: RequestDraft = {
   extraQuery: [{ id: 'a', name: 'debug', value: 'true' }],
   extraHeaders: [{ id: 'b', name: 'X-Trace', value: 'abc' }],
   body: '{\n  "name": "T-shirt",\n  "variants": []\n}',
+  form: [],
   auth: 'vendor',
 }
 
@@ -91,6 +93,7 @@ describe('saved request file', () => {
         params: { path: {}, query: {}, headers: {} },
         extra: { query: [], headers: [] },
         body: '',
+        form: [],
       },
     })
   })
@@ -263,5 +266,106 @@ describe('redactDraft', () => {
     const r = redactDraft({ ...draft, body: '{"rawPassword": ""}' })
     expect(r.changed).toBe(false)
     expect(r.draft).toEqual({ ...draft, body: '{"rawPassword": ""}' })
+  })
+})
+
+describe('form bodies in a saved request', () => {
+  const uploadOp = {
+    ...({} as ParsedOperation),
+    key: 'POST /docs',
+    method: 'POST' as const,
+    path: '/docs',
+    operationId: 'upload',
+    parameters: [],
+    requestBody: undefined,
+  }
+  const formDraft: RequestDraft = {
+    ...draft,
+    body: '',
+    form: [
+      newFormRow({ name: 'title', value: 'Hello' }),
+      newFormRow({
+        name: 'meta',
+        value: '{"a":1}',
+        contentType: 'application/json',
+      }),
+      newFormRow({
+        name: 'file',
+        kind: 'file',
+        fileName: 'a.pdf',
+        path: 'C:\\Users\\me\\a.pdf',
+        size: 9,
+      }),
+    ],
+  }
+
+  it('is written with the file name only, and read back', () => {
+    const { draft: clean } = redactDraft(formDraft)
+    const saved = savedFromDraft('Upload', 'docs', uploadOp, clean)
+
+    const text = serializeSaved(saved)
+
+    expect(text).toContain('form:')
+    expect(text).toContain('file: a.pdf')
+    expect(text).not.toContain('Users')
+    expect(parseSaved(text)).toEqual({ ok: true, saved })
+    expect(saved.form).toEqual([
+      {
+        name: 'title',
+        kind: 'text',
+        value: 'Hello',
+        fileName: '',
+        contentType: '',
+      },
+      {
+        name: 'meta',
+        kind: 'text',
+        value: '{"a":1}',
+        fileName: '',
+        contentType: 'application/json',
+      },
+      {
+        name: 'file',
+        kind: 'file',
+        value: '',
+        fileName: 'a.pdf',
+        contentType: '',
+      },
+    ])
+  })
+
+  it('opens with the file named but not chosen', () => {
+    const saved = savedFromDraft('Upload', 'docs', uploadOp, formDraft)
+    const back = draftFromSaved(saved, uploadOp)
+    expect(back.form.map((r) => [r.name, r.kind, r.fileName, r.path])).toEqual([
+      ['title', 'text', '', ''],
+      ['meta', 'text', '', ''],
+      ['file', 'file', 'a.pdf', ''],
+    ])
+  })
+
+  it('leaves out the form of a file that has none', () => {
+    expect(
+      serializeSaved(savedFromDraft('n', 's', uploadOp, draft)),
+    ).not.toContain('form:')
+  })
+
+  it('redacts a secret text field and drops the path of a file, without calling it a secret', () => {
+    const r = redactDraft({
+      ...formDraft,
+      form: [
+        newFormRow({ name: 'api_key', value: 'abc' }),
+        ...formDraft.form.slice(2),
+      ],
+    })
+    expect(r.changed).toBe(true)
+    expect(r.draft.form[0].value).toBe('')
+    expect(r.draft.form[1]).toMatchObject({
+      fileName: 'a.pdf',
+      path: '',
+      size: 0,
+    })
+
+    expect(redactDraft(formDraft).changed).toBe(false)
   })
 })

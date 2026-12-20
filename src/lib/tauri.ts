@@ -3,11 +3,24 @@ import { invoke } from '@tauri-apps/api/core'
 
 export type Header = [name: string, value: string]
 
+/** One part of a multipart/form-data body. A file part names a path the user picked with pickUploadFiles(). */
+export type HttpPart =
+  | { kind: 'text'; name: string; value: string; contentType?: string }
+  | {
+      kind: 'file'
+      name: string
+      path: string
+      fileName?: string
+      contentType?: string
+    }
+
 export interface HttpRequest {
   method: string
   url: string
   headers?: Header[]
   body?: string | null
+  /** Instead of `body`: Rust builds the multipart body, with the boundary and the file contents. */
+  multipart?: HttpPart[] | null
   /** Defaults to 30 000 on the Rust side. */
   timeoutMs?: number
 }
@@ -68,6 +81,18 @@ export function saveBody(
   bodyBase64: string,
 ): Promise<string | null> {
   return invoke<string | null>('save_body', { fileName, bodyBase64 })
+}
+
+export interface PickedFile {
+  /** Opaque to the page: only a path that came from here can be sent. */
+  path: string
+  name: string
+  size: number
+}
+
+/** Opens the file dialog (in Rust) and allows the chosen files to be sent. Empty when cancelled. */
+export function pickUploadFiles(): Promise<PickedFile[]> {
+  return invoke<PickedFile[]>('upload_pick')
 }
 
 /**

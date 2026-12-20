@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { newFormRow } from '#/features/request/draft'
 import type { RequestDraft } from '#/features/request/draft'
 import type { AppDataFile } from '#/lib/tauri'
 import { HISTORY_LIMIT, HistoryStore } from './store'
@@ -13,6 +14,7 @@ const draft: RequestDraft = {
     { id: '1', name: 'Authorization', value: 'Bearer real-token' },
   ],
   body: '{"email":"a@b.test","rawPassword":"hunter22"}',
+  form: [],
   auth: 'user',
 }
 
@@ -109,5 +111,43 @@ describe('HistoryStore', () => {
       await store.load()
       expect(store.getSnapshot()).toEqual([])
     }
+  })
+})
+
+describe('HistoryStore with an older file', () => {
+  it('fills in the form of an entry saved before form bodies existed', async () => {
+    const { form: _form, ...older } = draft
+    void _form
+    const mem = memoryFile(
+      JSON.stringify([{ ...entry(1), id: 'a', at: 1, draft: older }]),
+    )
+    const store = new HistoryStore(mem.file)
+
+    await store.load()
+
+    expect(store.getSnapshot()[0].draft.form).toEqual([])
+  })
+
+  it('keeps a file of a form by name, never by path', async () => {
+    const mem = memoryFile()
+    const store = new HistoryStore(mem.file, () => 1000)
+    store.add({
+      ...entry(1),
+      draft: {
+        ...draft,
+        form: [
+          newFormRow({
+            name: 'file',
+            kind: 'file',
+            fileName: 'a.pdf',
+            path: 'C:\\Users\\me\\a.pdf',
+            size: 5,
+          }),
+        ],
+      },
+    })
+    await store.flush()
+    expect(mem.state.content).toContain('a.pdf')
+    expect(mem.state.content).not.toContain('Users')
   })
 })

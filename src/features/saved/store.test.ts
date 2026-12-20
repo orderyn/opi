@@ -33,6 +33,7 @@ const base: SavedRequest = {
   params: { path: {}, query: {}, headers: {} },
   extra: { query: [], headers: [] },
   body: '{}',
+  form: [],
 }
 
 function op(

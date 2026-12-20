@@ -1,8 +1,9 @@
 import YAML from 'yaml'
-import { NO_AUTH, createDraft } from '#/features/request/draft'
+import { NO_AUTH, createDraft, newFormRow } from '#/features/request/draft'
 import type {
   AuthChoice,
   ExtraRow,
+  FormRow,
   RequestDraft,
 } from '#/features/request/draft'
 import type { ParsedOperation } from '#/lib/openapi/types'
@@ -16,6 +17,17 @@ export interface SavedOperation {
 export interface SavedRow {
   name: string
   value: string
+}
+
+/** A field of a form body. A file is remembered by its name only: the path is the machine's, and the file is chosen again. */
+export interface SavedFormRow {
+  name: string
+  kind: 'text' | 'file'
+  /** The text of a text field. */
+  value: string
+  /** The name of the file of a file field. */
+  fileName: string
+  contentType: string
 }
 
 /** The content of one `*.opi.yaml` file (DESIGN.md 4.5). Never holds a token or a password. */
@@ -32,6 +44,19 @@ export interface SavedRequest {
   /** Query parameters and headers that are not in the spec. */
   extra: { query: SavedRow[]; headers: SavedRow[] }
   body: string
+  form: SavedFormRow[]
+}
+
+function savedFormRows(rows: FormRow[]): SavedFormRow[] {
+  return rows
+    .filter((r) => r.name.trim())
+    .map((r) => ({
+      name: r.name.trim(),
+      kind: r.kind,
+      value: r.kind === 'text' ? r.value : '',
+      fileName: r.kind === 'file' ? r.fileName : '',
+      contentType: r.contentType,
+    }))
 }
 
 export function savedFromDraft(
@@ -56,6 +81,7 @@ export function savedFromDraft(
     params: { path: draft.path, query: draft.query, headers: draft.header },
     extra: { query: rows(draft.extraQuery), headers: rows(draft.extraHeaders) },
     body: draft.body,
+    form: savedFormRows(draft.form),
   }
 }
 
@@ -74,6 +100,18 @@ export function draftFromSaved(
     extraQuery: rows(saved.extra.query),
     extraHeaders: rows(saved.extra.headers),
     body: saved.body,
+    form:
+      saved.form.length > 0
+        ? saved.form.map((r) =>
+            newFormRow({
+              name: r.name,
+              kind: r.kind,
+              value: r.value,
+              fileName: r.fileName,
+              contentType: r.contentType,
+            }),
+          )
+        : createDraft(operation).form,
     auth: saved.auth,
   }
 }
@@ -90,6 +128,15 @@ export function serializeSaved(saved: SavedRequest): string {
       ? { extra: saved.extra }
       : {}),
     body: saved.body,
+    ...(saved.form.length > 0
+      ? {
+          form: saved.form.map((r) => ({
+            name: r.name,
+            ...(r.kind === 'file' ? { file: r.fileName } : { value: r.value }),
+            ...(r.contentType ? { contentType: r.contentType } : {}),
+          })),
+        }
+      : {}),
   })
   YAML.visit(doc, {
     Pair(_, pair) {
@@ -129,6 +176,24 @@ function readRows(value: unknown): SavedRow[] {
       ? [{ name: r.name, value: String(r.value ?? '') }]
       : []
   })
+}
+
+function readForm(value: unknown): SavedFormRow[] {
+  if (!Array.isArray(value)) return []
+  const rows: SavedFormRow[] = []
+  for (const item of value as unknown[]) {
+    const r = asRecord(item)
+    if (typeof r.name !== 'string' || r.name === '') continue
+    const isFile = typeof r.file === 'string'
+    rows.push({
+      name: r.name,
+      kind: isFile ? 'file' : 'text',
+      value: isFile ? '' : String(r.value ?? ''),
+      fileName: isFile ? String(r.file) : '',
+      contentType: typeof r.contentType === 'string' ? r.contentType : '',
+    })
+  }
+  return rows
 }
 
 export type ParsedSaved =
@@ -187,6 +252,7 @@ export function parseSaved(text: string): ParsedSaved {
       },
       extra: { query: readRows(extra.query), headers: readRows(extra.headers) },
       body: typeof root.body === 'string' ? root.body : '',
+      form: readForm(root.form),
     },
   }
 }

@@ -1,3 +1,4 @@
+import { normalizeDraft } from '#/features/request/draft'
 import type { RequestDraft } from '#/features/request/draft'
 import { redactDraft } from '#/features/saved/redact'
 import type { AppDataFile } from '#/lib/tauri'
@@ -47,7 +48,14 @@ export class HistoryStore {
     try {
       const text = await this.file.read()
       const parsed: unknown = text ? JSON.parse(text) : []
-      this.set(Array.isArray(parsed) ? (parsed as HistoryEntry[]) : [])
+      this.set(
+        Array.isArray(parsed)
+          ? (parsed as HistoryEntry[]).map((e) => ({
+              ...e,
+              draft: normalizeDraft(e.draft),
+            }))
+          : [],
+      )
     } catch {
       // a damaged or unreadable file: start with an empty history
       this.set([])

@@ -49,6 +49,15 @@ Rust `tokens_*` commands ([tokens.rs](../src-tauri/src/tokens.rs)) store refresh
 the Windows Credential Manager under the service `opi`, with the account `<environmentId>:<profileId>`. Access tokens
 are never stored.
 
+## File uploads
+
+Multipart bodies are built in Rust ([http.rs](../src-tauri/src/http.rs), reqwest's `multipart` feature) so the boundary is
+right and file bytes never pass through the page. The page may only send files that the user picked in the native dialog
+this session: `upload_pick` ([upload.rs](../src-tauri/src/upload.rs)) opens the dialog and adds the chosen paths to
+`UploadGrants` (managed state), and `http_send` refuses any file part whose path is not in that set (200 MB limit, read in
+a blocking task). A `content-type` header is dropped for multipart because reqwest adds its own with the boundary.
+Urlencoded bodies are plain text built in `draft.ts`.
+
 ## The OpenAPI parser
 
 `src/lib/openapi/` uses `@scalar/openapi-parser`, only its `dereference` (it resolves `#/components/...` refs and

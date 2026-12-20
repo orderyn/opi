@@ -5,8 +5,11 @@ use std::error::Error as _;
 use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use reqwest::multipart::{Form, Part};
 use reqwest::{redirect::Policy, Client, Method, Url};
 use serde::{Deserialize, Serialize};
+
+use crate::upload::{check_granted, guess_content_type, UploadGrants};
 
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const MAX_TEXT_BYTES: usize = 10 * 1024 * 1024;
@@ -20,7 +23,30 @@ pub struct HttpRequest {
     #[serde(default)]
     pub headers: Vec<(String, String)>,
     pub body: Option<String>,
+    /// A multipart/form-data body, built here so the boundary is right and files are read from disk.
+    #[serde(default)]
+    pub multipart: Option<Vec<FormPart>>,
     pub timeout_ms: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum FormPart {
+    Text {
+        name: String,
+        value: String,
+        content_type: Option<String>,
+    },
+    File {
+        name: String,
+        path: String,
+        file_name: Option<String>,
+        content_type: Option<String>,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -82,12 +108,66 @@ impl HttpState {
 #[tauri::command]
 pub async fn http_send(
     state: tauri::State<'_, HttpState>,
+    grants: tauri::State<'_, UploadGrants>,
     request: HttpRequest,
 ) -> Result<HttpResponse, HttpError> {
-    send(&state.client, request).await
+    send(&state.client, &grants, request).await
 }
 
-async fn send(client: &Client, request: HttpRequest) -> Result<HttpResponse, HttpError> {
+async fn build_form(grants: &UploadGrants, parts: Vec<FormPart>) -> Result<Form, HttpError> {
+    let other = |message: String| HttpError::new(HttpErrorKind::Other, message);
+    let mut form = Form::new();
+    for part in parts {
+        match part {
+            FormPart::Text {
+                name,
+                value,
+                content_type,
+            } => {
+                let mut text = Part::text(value);
+                if let Some(mime) = content_type.filter(|m| !m.trim().is_empty()) {
+                    text = text
+                        .mime_str(mime.trim())
+                        .map_err(|e| other(format!("invalid content type for '{name}': {e}")))?;
+                }
+                form = form.part(name, text);
+            }
+            FormPart::File {
+                name,
+                path,
+                file_name,
+                content_type,
+            } => {
+                let path = std::path::PathBuf::from(path);
+                check_granted(grants, &path).map_err(other)?;
+                let read_path = path.clone();
+                let bytes = tauri::async_runtime::spawn_blocking(move || std::fs::read(&read_path))
+                    .await
+                    .map_err(|e| other(e.to_string()))?
+                    .map_err(|e| other(format!("cannot read the file for '{name}': {e}")))?;
+                let file_name = file_name
+                    .filter(|n| !n.trim().is_empty())
+                    .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
+                    .unwrap_or_else(|| "file".to_string());
+                let mime = content_type
+                    .filter(|m| !m.trim().is_empty())
+                    .unwrap_or_else(|| guess_content_type(&file_name).to_string());
+                let file = Part::bytes(bytes)
+                    .file_name(file_name)
+                    .mime_str(mime.trim())
+                    .map_err(|e| other(format!("invalid content type for '{name}': {e}")))?;
+                form = form.part(name, file);
+            }
+        }
+    }
+    Ok(form)
+}
+
+async fn send(
+    client: &Client,
+    grants: &UploadGrants,
+    request: HttpRequest,
+) -> Result<HttpResponse, HttpError> {
     let url = Url::parse(&request.url)
         .map_err(|e| HttpError::new(HttpErrorKind::InvalidUrl, e.to_string()))?;
     if !matches!(url.scheme(), "http" | "https") {
@@ -102,11 +182,24 @@ async fn send(client: &Client, request: HttpRequest) -> Result<HttpResponse, Htt
     let mut builder = client.request(method, url).timeout(Duration::from_millis(
         request.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS),
     ));
+    // reqwest adds the multipart content type with the boundary; one typed here would sit next to it.
+    let multipart = request.multipart.is_some();
     for (name, value) in &request.headers {
+        if multipart && name.eq_ignore_ascii_case("content-type") {
+            continue;
+        }
         builder = builder.header(name, value);
     }
-    if let Some(body) = request.body {
-        builder = builder.body(body);
+    match (request.body, request.multipart) {
+        (Some(_), Some(_)) => {
+            return Err(HttpError::new(
+                HttpErrorKind::Other,
+                "a request has either a body or multipart parts, not both",
+            ))
+        }
+        (Some(body), None) => builder = builder.body(body),
+        (None, Some(parts)) => builder = builder.multipart(build_form(grants, parts).await?),
+        (None, None) => {}
     }
 
     let started = Instant::now();
@@ -211,6 +304,7 @@ mod tests {
             url: url.into(),
             headers: vec![],
             body: None,
+            multipart: None,
             timeout_ms: Some(2_000),
         }
     }
@@ -264,9 +358,13 @@ mod tests {
         })
         .await;
 
-        let response = send(&client(), request(&format!("http://127.0.0.1:{port}/x")))
-            .await
-            .unwrap();
+        let response = send(
+            &client(),
+            &UploadGrants::default(),
+            request(&format!("http://127.0.0.1:{port}/x")),
+        )
+        .await
+        .unwrap();
 
         assert_eq!(response.status, 201);
         assert_eq!(response.body, "{\"ok\":true}");
@@ -289,7 +387,9 @@ mod tests {
         req.headers = vec![("x-trace".into(), "abc".into())];
         req.body = Some("hello".into());
 
-        let response = send(&client(), req).await.unwrap();
+        let response = send(&client(), &UploadGrants::default(), req)
+            .await
+            .unwrap();
 
         assert!(response.body.starts_with("POST /echo HTTP/1.1"));
         assert!(response.body.contains("x-trace: abc"));
@@ -307,9 +407,13 @@ mod tests {
         })
         .await;
 
-        let response = send(&client(), request(&format!("http://127.0.0.1:{port}/bin")))
-            .await
-            .unwrap();
+        let response = send(
+            &client(),
+            &UploadGrants::default(),
+            request(&format!("http://127.0.0.1:{port}/bin")),
+        )
+        .await
+        .unwrap();
 
         assert!(response.body_is_base64);
         assert_eq!(STANDARD.decode(response.body).unwrap(), vec![0, 1, 2, 255]);
@@ -325,7 +429,9 @@ mod tests {
         let mut req = request(&format!("http://127.0.0.1:{port}/slow"));
         req.timeout_ms = Some(200);
 
-        let error = send(&client(), req).await.unwrap_err();
+        let error = send(&client(), &UploadGrants::default(), req)
+            .await
+            .unwrap_err();
 
         assert_eq!(error.kind, HttpErrorKind::Timeout);
     }
@@ -340,7 +446,9 @@ mod tests {
         let mut req = request(&format!("http://127.0.0.1:{port}/"));
         req.timeout_ms = Some(10_000);
 
-        let error = send(&client(), req).await.unwrap_err();
+        let error = send(&client(), &UploadGrants::default(), req)
+            .await
+            .unwrap_err();
 
         assert_eq!(error.kind, HttpErrorKind::Connect);
     }
@@ -348,9 +456,119 @@ mod tests {
     #[tokio::test]
     async fn a_bad_url_or_scheme_gives_an_invalid_url_error() {
         for url in ["not a url", "ftp://example.test/file"] {
-            let error = send(&client(), request(url)).await.unwrap_err();
+            let error = send(&client(), &UploadGrants::default(), request(url))
+                .await
+                .unwrap_err();
             assert_eq!(error.kind, HttpErrorKind::InvalidUrl, "{url}");
         }
+    }
+
+    fn upload_file(name: &str, content: &[u8]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("opi-http-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, content).unwrap();
+        path
+    }
+
+    fn multipart_request(url: &str, parts: Vec<FormPart>) -> HttpRequest {
+        let mut req = request(url);
+        req.method = "POST".into();
+        req.multipart = Some(parts);
+        req
+    }
+
+    #[tokio::test]
+    async fn multipart_sends_text_and_file_parts_with_one_boundary_content_type() {
+        let port = serve(Duration::ZERO, |raw| {
+            http(
+                "200 OK",
+                "content-type: text/plain
+",
+                raw,
+            )
+        })
+        .await;
+        let path = upload_file("notes.txt", b"file-bytes-here");
+        let grants = UploadGrants::default();
+        grants.grant(&path);
+        let mut req = multipart_request(
+            &format!("http://127.0.0.1:{port}/upload"),
+            vec![
+                FormPart::Text {
+                    name: "title".into(),
+                    value: "Hello".into(),
+                    content_type: None,
+                },
+                FormPart::Text {
+                    name: "meta".into(),
+                    value: "{\"a\":1}".into(),
+                    content_type: Some("application/json".into()),
+                },
+                FormPart::File {
+                    name: "file".into(),
+                    path: path.display().to_string(),
+                    file_name: None,
+                    content_type: None,
+                },
+            ],
+        );
+        req.headers = vec![("Content-Type".into(), "multipart/form-data".into())];
+
+        let response = send(&client(), &grants, req).await.unwrap();
+        let echoed = response.body.to_ascii_lowercase();
+
+        assert_eq!(
+            echoed.matches("content-type: multipart/form-data").count(),
+            1
+        );
+        assert!(echoed.contains("boundary="));
+        assert!(response.body.contains("name=\"title\""));
+        assert!(response.body.contains("Hello"));
+        assert!(echoed.contains("name=\"meta\""));
+        assert!(echoed.contains("content-type: application/json"));
+        assert!(response
+            .body
+            .contains("name=\"file\"; filename=\"notes.txt\""));
+        assert!(echoed.contains("content-type: text/plain"));
+        assert!(response.body.contains("file-bytes-here"));
+    }
+
+    #[tokio::test]
+    async fn multipart_refuses_a_file_that_was_not_picked() {
+        let path = upload_file("other.txt", b"private");
+        let req = multipart_request(
+            "http://127.0.0.1:9/never-reached",
+            vec![FormPart::File {
+                name: "file".into(),
+                path: path.display().to_string(),
+                file_name: None,
+                content_type: None,
+            }],
+        );
+
+        let error = send(&client(), &UploadGrants::default(), req)
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.kind, HttpErrorKind::Other);
+        assert!(
+            error.message.contains("choose the file again"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[tokio::test]
+    async fn a_body_and_multipart_parts_together_are_refused() {
+        let mut req = multipart_request("http://127.0.0.1:9/x", vec![]);
+        req.body = Some("text".into());
+
+        let error = send(&client(), &UploadGrants::default(), req)
+            .await
+            .unwrap_err();
+
+        assert!(error.message.contains("not both"), "{}", error.message);
     }
 
     /// Phase 1 done check: needs the local stack running and Caddy's CA trusted by the OS.
@@ -362,7 +580,9 @@ mod tests {
         let mut req = request(url);
         req.timeout_ms = Some(15_000);
 
-        let response = send(&client(), req).await.unwrap();
+        let response = send(&client(), &UploadGrants::default(), req)
+            .await
+            .unwrap();
 
         assert_eq!(response.status, 200);
     }

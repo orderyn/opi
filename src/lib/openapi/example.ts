@@ -176,3 +176,70 @@ export function readRequestBody(requestBody: unknown): RequestBodyInfo | null {
   const [contentType, media] = json ?? entries[0]
   return { contentType, media, isJson: json !== undefined }
 }
+
+export interface FormFieldSpec {
+  name: string
+  required: boolean
+  /** A file upload (`format: binary`, or a `contentMediaType` in OpenAPI 3.1). */
+  file: boolean
+  /** An array of files: the same field name can be sent more than once. */
+  multiple: boolean
+  /** The content type of this part: from the spec's `encoding`, else `application/json` for an object. */
+  contentType: string
+  /** What goes into the field when it is created: an example for an object, else empty. */
+  example: string
+}
+
+function isFileSchema(schema: unknown): boolean {
+  return (
+    isObject(schema) &&
+    (schema.format === 'binary' || typeof schema.contentMediaType === 'string')
+  )
+}
+
+function isStructured(schema: unknown): boolean {
+  return (
+    isObject(schema) &&
+    (typeOf(schema) === 'object' || Array.isArray(schema.allOf))
+  )
+}
+
+/** The fields of a form body (`multipart/form-data` or `application/x-www-form-urlencoded`) from its schema. */
+export function readFormFields(
+  media: unknown,
+  env: ExampleEnv = defaultEnv,
+): FormFieldSpec[] {
+  if (!isObject(media) || !isObject(media.schema)) return []
+  const schema = Array.isArray(media.schema.allOf)
+    ? mergeAllOf(media.schema)
+    : media.schema
+  if (!isObject(schema.properties)) return []
+  const required = new Set(
+    Array.isArray(schema.required) ? (schema.required as string[]) : [],
+  )
+  const encoding = isObject(media.encoding) ? media.encoding : {}
+
+  return Object.entries(schema.properties).map(([name, property]) => {
+    const items = isObject(property) ? property.items : undefined
+    const multiple = typeOf(isObject(property) ? property : {}) === 'array'
+    const file = isFileSchema(property) || (multiple && isFileSchema(items))
+    const structured =
+      isStructured(property) || (multiple && !file && isStructured(items))
+    const declared = isObject(encoding[name])
+      ? encoding[name].contentType
+      : undefined
+    return {
+      name,
+      required: required.has(name),
+      file,
+      multiple: multiple && file,
+      contentType:
+        typeof declared === 'string'
+          ? declared
+          : structured
+            ? 'application/json'
+            : '',
+      example: structured ? JSON.stringify(buildExample(property, env)) : '',
+    }
+  })
+}

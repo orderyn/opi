@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { buildExample, exampleForMediaType, readRequestBody } from './example'
+import {
+  buildExample,
+  exampleForMediaType,
+  readFormFields,
+  readRequestBody,
+} from './example'
 import type { ExampleEnv } from './example'
 import { parseSpec } from './parse'
 
@@ -227,5 +232,70 @@ describe('on the real auth-service spec', () => {
       expect(() => JSON.stringify(example), operation.key).not.toThrow()
       expect(example, operation.key).not.toBeNull()
     }
+  })
+})
+
+describe('readFormFields', () => {
+  const media = (properties: Record<string, unknown>, extra = {}) => ({
+    schema: { type: 'object', required: ['a'], properties },
+    ...extra,
+  })
+
+  it('tells files from text, and marks the required ones', () => {
+    const fields = readFormFields(
+      media({
+        a: { type: 'string', format: 'binary' },
+        b: { type: 'string' },
+        c: { type: 'string', format: 'byte' },
+        d: { type: 'string', contentMediaType: 'image/png' },
+      }),
+      env,
+    )
+    expect(fields.map((f) => [f.name, f.file, f.required])).toEqual([
+      ['a', true, true],
+      ['b', false, false],
+      ['c', false, false],
+      ['d', true, false],
+    ])
+  })
+
+  it('knows an array of files, and an object part that is sent as JSON', () => {
+    const [files, part] = readFormFields(
+      media({
+        files: { type: 'array', items: { type: 'string', format: 'binary' } },
+        part: { type: 'object', properties: { n: { type: 'integer' } } },
+      }),
+      env,
+    )
+    expect(files).toMatchObject({ file: true, multiple: true, contentType: '' })
+    expect(part).toMatchObject({
+      file: false,
+      contentType: 'application/json',
+      example: '{"n":0}',
+    })
+  })
+
+  it('takes the content type from encoding, and reads allOf', () => {
+    const fields = readFormFields(
+      {
+        schema: {
+          allOf: [
+            { properties: { a: { type: 'string', format: 'binary' } } },
+            { properties: { b: { type: 'string' } } },
+          ],
+        },
+        encoding: { a: { contentType: 'image/png' } },
+      },
+      env,
+    )
+    expect(fields.map((f) => [f.name, f.contentType])).toEqual([
+      ['a', 'image/png'],
+      ['b', ''],
+    ])
+  })
+
+  it('is empty when there is no object schema', () => {
+    expect(readFormFields(undefined)).toEqual([])
+    expect(readFormFields({ schema: { type: 'string' } })).toEqual([])
   })
 })

@@ -14,7 +14,14 @@ import { MethodBadge } from '#/features/specs/method-badge'
 import { readRequestBody } from '#/lib/openapi/example'
 import type { ParsedOperation } from '#/lib/openapi/types'
 import { cn } from '#/lib/utils'
-import { NO_AUTH, buildUrl, missingRequired, readParams } from './draft'
+import {
+  NO_AUTH,
+  bodyMode,
+  buildUrl,
+  missingRequired,
+  readParams,
+} from './draft'
+import { FormEditor } from './form-editor'
 import type { ExtraRow, ParamLocation, ParamSpec, RequestDraft } from './draft'
 
 interface RequestEditorProps {
@@ -223,6 +230,7 @@ export function RequestEditor({
   const params = readParams(operation)
   const missing = new Set(missingRequired(operation, draft))
   const bodyInfo = readRequestBody(operation.requestBody)
+  const mode = bodyMode(operation)
   const canHaveBody = operation.method !== 'GET' && operation.method !== 'HEAD'
   const url = buildUrl(service.baseUrl, operation, draft)
 
@@ -369,7 +377,10 @@ export function RequestEditor({
                   {bodyInfo
                     ? bodyInfo.contentType
                     : 'No request body in the spec: anything typed here is sent as application/json.'}
-                  {bodyInfo && !bodyInfo.isJson && ' (sent as raw text)'}
+                  {bodyInfo &&
+                    !bodyInfo.isJson &&
+                    mode === 'text' &&
+                    ' (sent as raw text)'}
                 </span>
                 {bodyInfo?.isJson && (
                   <Button variant="outline" size="sm" onClick={onResetBody}>
@@ -377,14 +388,24 @@ export function RequestEditor({
                   </Button>
                 )}
               </div>
-              <CodeEditor
-                value={draft.body}
-                onChange={(body) => onDraftChange((d) => ({ ...d, body }))}
-                json={bodyInfo?.isJson ?? true}
-                onSubmit={onSend}
-                ariaLabel="Request body"
-                className="min-h-24 flex-1 rounded-2xl border bg-card"
-              />
+              {mode === 'text' ? (
+                <CodeEditor
+                  value={draft.body}
+                  onChange={(body) => onDraftChange((d) => ({ ...d, body }))}
+                  json={bodyInfo?.isJson ?? true}
+                  onSubmit={onSend}
+                  ariaLabel="Request body"
+                  className="min-h-24 flex-1 rounded-2xl border bg-card"
+                />
+              ) : (
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  <FormEditor
+                    rows={draft.form}
+                    mode={mode}
+                    onChange={(form) => onDraftChange((d) => ({ ...d, form }))}
+                  />
+                </div>
+              )}
             </>
           )}
         </TabsContent>

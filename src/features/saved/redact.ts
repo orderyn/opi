@@ -60,6 +60,14 @@ export function redactDraft(
     return `${head}""`
   })
 
+  const form = draft.form.map((row) => {
+    // A path is only good for this session and never leaves it: files are chosen again.
+    if (row.kind === 'file') return { ...row, path: '', size: 0 }
+    const value = mask(row.name.trim(), row.value)
+    if (value !== row.value) changed = true
+    return { ...row, value }
+  })
+
   return {
     draft: {
       ...draft,
@@ -69,6 +77,7 @@ export function redactDraft(
       extraQuery: rows(draft.extraQuery),
       extraHeaders: rows(draft.extraHeaders),
       body,
+      form,
     },
     changed,
   }

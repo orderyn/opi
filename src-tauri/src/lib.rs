@@ -2,6 +2,7 @@ mod cache;
 mod http;
 mod save;
 mod tokens;
+mod upload;
 mod workspace;
 
 pub fn run() {
@@ -10,8 +11,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(http::HttpState::new().expect("the HTTP client could not be built"))
+        .manage(upload::UploadGrants::default())
         .invoke_handler(tauri::generate_handler![
             http::http_send,
+            upload::upload_pick,
             cache::spec_cache_get,
             cache::spec_cache_set,
             save::save_body,

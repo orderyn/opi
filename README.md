@@ -71,6 +71,26 @@ Select an operation and the editor opens above the response (drag the divider to
   the headers. An RFC 9457 problem answer gets a banner above the body. A binary body offers **Save to file**.
 - Each operation keeps its own draft and last response until Opi is closed.
 
+### Form bodies and file uploads
+
+When an operation takes `multipart/form-data` or `application/x-www-form-urlencoded` (and no JSON), the **Body** tab shows one row
+per field instead of a text editor. The rows start from the properties of the spec.
+
+- **Multipart:** each row is **Text** or **File**. **Choose file…** opens the system file dialog; pick several files at once
+  to get one row per file under the same field name. A part can have its own content type: it starts from the spec's
+  `encoding`, and an object-typed field starts as JSON (`application/json`), which is what Spring's `@RequestPart` expects.
+  A file is sent with the content type of its extension unless the row says otherwise. Opi builds the body and the boundary
+  itself, so a `Content-Type` header typed under Params is ignored for multipart.
+- **Urlencoded:** text rows only, sent as `key=value&…`.
+- **Empty fields are not sent:** a text row with no value, and a file row with no file, are left out. Files up to 200 MB.
+- **Only files you picked can be sent.** The file dialog is opened by Opi's Rust side and the page cannot name a path
+  itself, so nothing can make Opi read and upload an arbitrary file. A picked file stays allowed until Opi is closed.
+- **Saved requests and history remember a file by its name, never its path.** Opening one shows the name in orange with
+  "choose this file again", and the request is sent without that part until you do. Text fields follow the same rules as
+  other values: names like `password`, `token` or `api_key` are written empty.
+- When the spec offers JSON as well, JSON is used, as before. A raw binary body (`application/octet-stream`) is still a text
+  editor.
+
 ## Auth profiles
 
 The key button at the bottom of the sidebar opens the auth panel with every profile of the environment. Four kinds:

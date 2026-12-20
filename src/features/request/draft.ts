@@ -1,7 +1,11 @@
 import { joinUrl } from '#/features/environments/model'
-import { exampleForMediaType, readRequestBody } from '#/lib/openapi/example'
+import {
+  exampleForMediaType,
+  readFormFields,
+  readRequestBody,
+} from '#/lib/openapi/example'
 import type { ParsedOperation } from '#/lib/openapi/types'
-import type { HttpRequest } from '#/lib/tauri'
+import type { HttpPart, HttpRequest } from '#/lib/tauri'
 
 /** The id of an auth profile of the environment, or `none`. */
 export type AuthChoice = string
@@ -22,6 +26,37 @@ export interface ExtraRow {
   value: string
 }
 
+/** One field of a form body (multipart/form-data or application/x-www-form-urlencoded). */
+export interface FormRow {
+  id: string
+  name: string
+  kind: 'text' | 'file'
+  /** The text of a text field. */
+  value: string
+  /** The name of the chosen file, shown in the editor and kept in saved requests. */
+  fileName: string
+  /** The path the user picked in this session; empty until then, and again after a restart. */
+  path: string
+  /** Bytes of the chosen file, 0 when not known. */
+  size: number
+  /** The content type of this part; empty means the default. */
+  contentType: string
+}
+
+export function newFormRow(partial: Partial<FormRow> = {}): FormRow {
+  return {
+    id: crypto.randomUUID(),
+    name: '',
+    kind: 'text',
+    value: '',
+    fileName: '',
+    path: '',
+    size: 0,
+    contentType: '',
+    ...partial,
+  }
+}
+
 /** What the user has typed for one operation. Kept per operation while Opi is open. */
 export interface RequestDraft {
   path: Record<string, string>
@@ -30,6 +65,8 @@ export interface RequestDraft {
   extraQuery: ExtraRow[]
   extraHeaders: ExtraRow[]
   body: string
+  /** The fields of a form body; empty for JSON and other raw bodies. */
+  form: FormRow[]
   auth: AuthChoice
 }
 
@@ -71,6 +108,46 @@ export function exampleBodyText(operation: ParsedOperation): string {
   return JSON.stringify(exampleForMediaType(body.media), null, 2)
 }
 
+/** How the body of an operation is edited: as text, or as form fields. JSON wins when the spec offers both. */
+export type BodyMode = 'text' | 'multipart' | 'urlencoded'
+
+export function bodyMode(operation: ParsedOperation): BodyMode {
+  const body = readRequestBody(operation.requestBody)
+  if (!body || body.isJson) return 'text'
+  const type = body.contentType.toLowerCase()
+  if (type.startsWith('multipart/form-data')) return 'multipart'
+  if (type.startsWith('application/x-www-form-urlencoded')) return 'urlencoded'
+  return 'text'
+}
+
+/** The fields of the spec as rows, ready to fill in. */
+export function exampleFormRows(operation: ParsedOperation): FormRow[] {
+  if (bodyMode(operation) === 'text') return []
+  const media = readRequestBody(operation.requestBody)?.media
+  return readFormFields(media).map((field) =>
+    newFormRow({
+      name: field.name,
+      kind: field.file ? 'file' : 'text',
+      value: field.example,
+      contentType: field.contentType,
+    }),
+  )
+}
+
+/** A draft from an older Opi (history.json) or from a file: fills in what it does not have. */
+export function normalizeDraft(raw: Partial<RequestDraft>): RequestDraft {
+  return {
+    path: raw.path ?? {},
+    query: raw.query ?? {},
+    header: raw.header ?? {},
+    extraQuery: raw.extraQuery ?? [],
+    extraHeaders: raw.extraHeaders ?? [],
+    body: raw.body ?? '',
+    form: Array.isArray(raw.form) ? raw.form.map((row) => newFormRow(row)) : [],
+    auth: raw.auth ?? NO_AUTH,
+  }
+}
+
 export function createDraft(
   operation: ParsedOperation,
   auth: AuthChoice = NO_AUTH,
@@ -82,6 +159,7 @@ export function createDraft(
     extraQuery: [],
     extraHeaders: [],
     body: exampleBodyText(operation),
+    form: exampleFormRows(operation),
     auth,
   }
 }
@@ -153,8 +231,37 @@ export function buildRequest({
     headers.push([authorization.name, authorization.value])
   }
 
-  const sendsBody =
-    !NO_BODY_METHODS.has(operation.method) && draft.body.trim() !== ''
+  const mode = bodyMode(operation)
+  const canSend = !NO_BODY_METHODS.has(operation.method)
+  const url = buildUrl(baseUrl, operation, draft)
+
+  if (mode === 'multipart') {
+    const parts = formParts(draft.form)
+    return {
+      method: operation.method,
+      url,
+      headers,
+      body: null,
+      multipart: canSend && parts.length > 0 ? parts : null,
+    }
+  }
+  if (mode === 'urlencoded') {
+    const pairs = draft.form
+      .filter((row) => row.name.trim() && row.value !== '')
+      .map((row): [string, string] => [row.name.trim(), row.value])
+    const sendsForm = canSend && pairs.length > 0
+    if (sendsForm && !has('content-type')) {
+      headers.push(['content-type', 'application/x-www-form-urlencoded'])
+    }
+    return {
+      method: operation.method,
+      url,
+      headers,
+      body: sendsForm ? new URLSearchParams(pairs).toString() : null,
+    }
+  }
+
+  const sendsBody = canSend && draft.body.trim() !== ''
   if (sendsBody && !has('content-type')) {
     const contentType =
       readRequestBody(operation.requestBody)?.contentType ?? 'application/json'
@@ -163,8 +270,39 @@ export function buildRequest({
 
   return {
     method: operation.method,
-    url: buildUrl(baseUrl, operation, draft),
+    url,
     headers,
     body: sendsBody ? draft.body : null,
   }
+}
+
+/** The parts to send: text fields that are not empty, and files that were chosen in this session. */
+export function formParts(rows: FormRow[]): HttpPart[] {
+  const parts: HttpPart[] = []
+  for (const row of rows) {
+    const name = row.name.trim()
+    if (!name) continue
+    const contentType = row.contentType.trim() || undefined
+    if (row.kind === 'file') {
+      if (row.path) {
+        parts.push({
+          kind: 'file',
+          name,
+          path: row.path,
+          fileName: row.fileName || undefined,
+          contentType,
+        })
+      }
+    } else if (row.value !== '') {
+      parts.push({ kind: 'text', name, value: row.value, contentType })
+    }
+  }
+  return parts
+}
+
+/** Files that a saved request or the history remembers by name but that must be chosen again. */
+export function filesToChoose(draft: RequestDraft): FormRow[] {
+  return draft.form.filter(
+    (row) => row.kind === 'file' && row.fileName && !row.path,
+  )
 }
