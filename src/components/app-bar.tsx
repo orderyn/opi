@@ -97,17 +97,17 @@ export function AppBar() {
         data-tauri-drag-region
         className="flex h-full flex-1 items-center gap-2"
       >
-        {/* The favicon shapes, in the sidebar's light accent: the brand purple is too dark on this bar. */}
+        {/* The favicon's cloud and prompt without its tile, in the sidebar's light accent: the brand purple is too dark on this bar. */}
         <svg
           viewBox="-2 -1 109 78"
           fill="currentColor"
           aria-hidden="true"
           className="pointer-events-none h-3.5 w-5 text-sidebar-primary"
         >
-          <circle cx="52" cy="38" r="38" />
-          <circle cx="26" cy="49" r="27" />
-          <circle cx="79" cy="50" r="26" />
-          <rect x="26" y="48" width="53" height="28" />
+          <path
+            fillRule="evenodd"
+            d="M26 76A27 27 0 0 1 16.83 23.6A38 38 0 0 1 87.91 25.57A26 26 0 0 1 79 76zM35.75 23.98L50.75 37.98A5.5 5.5 0 0 1 50.75 46.02L35.75 60.02A5.5 5.5 0 0 1 28.25 51.98L38.94 42L28.25 32.02A5.5 5.5 0 0 1 35.75 23.98zM58 51.5h17a5.5 5.5 0 0 1 0 11h-17a5.5 5.5 0 0 1 0 -11z"
+          />
         </svg>
         <span className="pointer-events-none font-heading text-sm font-semibold">
           Opi
